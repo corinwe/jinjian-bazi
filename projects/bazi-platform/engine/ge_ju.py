@@ -216,8 +216,30 @@ def determine_ge_ju(bazi: BaZi) -> tuple[str, str]:
 
 # ──《子平真诠》规则辅助函数（2026-08-02 沉淀）──
 
-def _get_shi_shen_by_wuxing(wx: str, ri_zhu: str) -> str:
-    """合局五行 → 十神（正神取向·会支取用兜底）"""
+# 合局中神 → 中神藏干本气天干（2026-08-26修复：会支取用必须按中神定正偏）
+# 三合局中神：申子辰→子(癸)、亥卯未→卯(乙)、寅午戌→午(丁)、巳酉丑→酉(辛)
+# 三会局中神：寅卯辰→卯(乙)、巳午未→午(丁)、申酉戌→酉(辛)、亥子丑→子(癸)
+HE_JU_ZHONG_SHEN_GAN = {
+    # 三合局
+    "申子辰": "癸", "亥卯未": "乙", "寅午戌": "丁", "巳酉丑": "辛",
+    # 三会局
+    "寅卯辰": "乙", "巳午未": "丁", "申酉戌": "辛", "亥子丑": "癸",
+}
+
+
+def _get_shi_shen_by_wuxing(wx: str, ri_zhu: str, he_type: str = "") -> str:
+    """合局五行 → 十神（按合局中神藏干本气定十神·保留正偏阴阳）
+
+    ⚠️ 2026-08-26修复：旧版只返回正神（正财/正印/正官/食神），导致：
+       - 亥卯未木局（中神卯=乙木）→ 误判正财格，实为偏财格（老板庚申癸未辛亥辛卯案）
+       - 寅午戌火局（中神午=丁火）→ 误判正官格，实为七杀格
+    现在按合局中神的地支藏干本气天干，用get_shi_shen_for_gan精确判十神（含阴阳）。
+    """
+    zhong_shen_gan = HE_JU_ZHONG_SHEN_GAN.get(he_type, "")
+    if zhong_shen_gan:
+        from shi_shen import get_shi_shen_for_gan
+        return get_shi_shen_for_gan(zhong_shen_gan, ri_zhu)
+    # 兜底（无合局信息时按五行取正神）
     ri_wx = TIAN_GAN_WU_XING[ri_zhu]
     sheng_mu = {"木": "火", "火": "土", "土": "金", "金": "水", "水": "木"}
     ke_mu = {"木": "土", "土": "水", "水": "火", "火": "金", "金": "木"}
@@ -255,7 +277,7 @@ def _get_hui_zhi_ge_ju(bazi: BaZi) -> tuple[str, str] | None:
         for item in sanhe_results:
             he_type, wx, energy = item  # ("申子辰三合水局", "水", 15.0)
             if yue_zhi in he_type and energy >= 7:
-                ss = _get_shi_shen_by_wuxing(wx, ri_zhu)
+                ss = _get_shi_shen_by_wuxing(wx, ri_zhu, he_type[:3])  # 取"申子辰"按中神定十神
                 if ss in GE_JU_BY_YUE_LING:
                     return GE_JU_BY_YUE_LING[ss], f"月令{yue_zhi}会支{he_type}→{ss}格"
     except Exception:
@@ -268,7 +290,7 @@ def _get_hui_zhi_ge_ju(bazi: BaZi) -> tuple[str, str] | None:
             he_type = item.get("type", "")
             wx = item.get("wx", "")
             if yue_zhi in he_type:
-                ss = _get_shi_shen_by_wuxing(wx, ri_zhu)
+                ss = _get_shi_shen_by_wuxing(wx, ri_zhu, he_type[:3])  # 取"寅卯辰"按中神定十神
                 if ss in GE_JU_BY_YUE_LING:
                     return GE_JU_BY_YUE_LING[ss], f"月令{yue_zhi}会支{he_type}→{ss}格"
     except Exception:
@@ -304,10 +326,15 @@ def _check_yong_shen_he(bazi: BaZi, yong_shen_gan: str, ge_ju: str) -> str:
 
 def determine_xi_yong_shen(bazi: BaZi) -> tuple[list[str], list[str]]:
     """
-    判定喜用神和忌神（v2.0 · 九龙道长原始规则顺序修正）
+    判定喜用神和忌神（v2.1 · 九龙道长原始规则顺序修正 2026-11-23）
 
-    身强：先克(官杀)→再泄(食伤)→后耗(财才) （skill line 1601）
-    身弱：先扶(印)→后帮(比)
+    身强（>60）：克泄耗 → 食伤 > 财 > 官（bazi-fortune-analysis §4.2）
+    身弱（<40）：生扶   → 印 > 比
+
+    为什么食伤排在财前：
+      比劫重时，直接取财会被比劫夺（金克木）；
+      先以食伤通关（比劫 → 食伤 → 财），比劫之力转为财源，
+      故食伤为第一顺位，财次之，官杀再次。
     """
     score, label, _ = compute_shen_qiang_ruo(bazi)
     ri_wx = TIAN_GAN_WU_XING[bazi.ri_zhu]
@@ -316,51 +343,35 @@ def determine_xi_yong_shen(bazi: BaZi) -> tuple[list[str], list[str]]:
     sheng_mu = {"木": "火", "火": "土", "土": "金", "金": "水", "水": "木"}
     ke_mu = {"木": "土", "土": "水", "水": "火", "火": "金", "金": "木"}
 
-    # 生我的五行（印）
-    sheng_wo = {v: k for k, v in sheng_mu.items()}[ri_wx]
-    # 我生的五行（食伤）
-    wo_sheng = sheng_mu[ri_wx]
-    # 克我的五行（官杀）
-    ke_wo = ke_mu[ri_wx]
-    # 我克的五行（财）
-    wo_ke = ke_mu[ke_mu[ri_wx]]  # 金克木->木克土->土是财
-    # 正确逻辑：金克木=财，所以 my_ke = {v: k for k, v in ke_mu.items()}[ri_wx]
-    # 即 ke_mu的逆映射
-
-    # 纠正：我克=日主五行所克
-    my_ke = {v: k for k, v in ke_mu.items()}[ri_wx]  # 财
+    sheng_wo = {v: k for k, v in sheng_mu.items()}[ri_wx]   # 印：生我
+    wo_sheng = sheng_mu[ri_wx]                              # 食伤：我生
+    ke_wo = {v: k for k, v in ke_mu.items()}[ri_wx]         # 官杀：克我
+    wo_ke = ke_mu[ri_wx]                                    # 财：我克
 
     if label == "身弱":
-        # 喜印比（生我+同我）
-        xi_yong = [sheng_wo, ri_wx]  # 先印后比
-        ji_shen = [my_ke, ke_wo, wo_sheng]  # 财>官>食伤
+        xi_yong = [sheng_wo, ri_wx]                 # 印 > 比
+        ji_shen = [wo_ke, ke_wo, wo_sheng]          # 财 > 官 > 食伤
     elif label == "身强":
-        # 喜克泄耗：先官杀→再食伤→后财才（skill line 1601）
-        xi_yong = [ke_wo, wo_sheng, my_ke]
+        xi_yong = [wo_sheng, wo_ke, ke_wo]          # 食伤 > 财 > 官
         ji_shen = [sheng_wo, ri_wx]
     elif label == "中和":
         # 中和分三段处理（2026-07-07审计修复）
         # 规则来源：bazi-fortune-analysis §4.2 + 老板2026-06-20校准（子源案）
         if score >= 55:
-            # 55-60分 → 中和偏强 → 喜克泄耗（同身强）
-            xi_yong = [ke_wo, wo_sheng, my_ke]
+            xi_yong = [wo_sheng, wo_ke, ke_wo]      # 中和偏强，同身强
             ji_shen = [sheng_wo, ri_wx]
         elif score >= 45:
-            # 45-55分 → 真正中和 → 无固定喜忌，随大运灵活变化
-            # 暂设喜克泄耗（安全默认）
-            xi_yong = [ke_wo, wo_sheng, my_ke]
+            xi_yong = [wo_sheng, wo_ke, ke_wo]      # 安全默认
             ji_shen = [sheng_wo, ri_wx]
         else:
-            # 40-44分 → 中和偏弱 → 适度用印比
-            xi_yong = [sheng_wo, ri_wx]
-            ji_shen = [my_ke, ke_wo, wo_sheng]
+            xi_yong = [sheng_wo, ri_wx]             # 中和偏弱
+            ji_shen = [wo_ke, ke_wo, wo_sheng]
     elif label == "从弱":
-        # 从弱喜克泄耗
-        xi_yong = [ke_wo, wo_sheng, my_ke]
+        xi_yong = [wo_sheng, wo_ke, ke_wo]          # 从弱喜克泄耗
         ji_shen = [sheng_wo, ri_wx]
     else:  # 从旺
         xi_yong = [sheng_wo, ri_wx]
-        ji_shen = [ke_wo, wo_sheng, my_ke]
+        ji_shen = [wo_ke, ke_wo, wo_sheng]
 
     return xi_yong, ji_shen
 

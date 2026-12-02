@@ -20,15 +20,15 @@ from lunar_python import Solar  # noqa: E402
 CONFIG = {
     "魏启令": dict(rz="辛", rwx="金", nyz="申", nmz="未", gans=["庚", "癸", "辛", "辛"],
                  zhis=["申", "未", "亥", "卯"], score=64.0, label="身强",
-                 xi=["木", "水", "火"], ji=["土", "金"], birth=1980,
+                 xi=["水", "木", "火"], ji=["土", "金"], birth=1980,
                  dy=lambda y: ("戊", "子") if y <= 2030 else (("己", "丑") if y <= 2040 else (("庚", "寅") if y <= 2050 else ("辛", "卯")))),
     "主母": dict(rz="庚", rwx="金", nyz="卯", nmz="未", gans=["丁", "丁", "庚", "壬"],
                 zhis=["卯", "未", "午", "午"], score=50.0, label="从弱",
-                xi=["木", "水", "火"], ji=["土", "金"], birth=1987,
+                xi=["水", "木", "火"], ji=["土", "金"], birth=1987,
                 dy=lambda y: ("辛", "亥") if y <= 2032 else (("壬", "子") if y <= 2042 else (("癸", "丑") if y <= 2052 else ("甲", "寅")))),
     "少爷": dict(rz="丙", rwx="火", nyz="卯", nmz="巳", gans=["辛", "癸", "丙", "癸"],
                 zhis=["卯", "巳", "戌", "巳"], score=55.6, label="中和",
-                xi=["金", "土", "水"], ji=["木", "火"], birth=2011,
+                xi=["土", "金", "水"], ji=["木", "火"], birth=2011,
                 dy=lambda y: ("壬", "辰") if y <= 2028 else (("辛", "卯") if y <= 2038 else (("庚", "寅") if y <= 2048 else ("己", "丑")))),
 }
 
